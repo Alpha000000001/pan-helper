@@ -416,16 +416,33 @@ export default class extends Spider {
         return j;
     }
 
+    async sleep(ms) {
+        try {
+            if (net.sleep) {
+                await net.sleep(ms);
+                return;
+            }
+        } catch (err) {
+        }
+        await new Promise(resolve => setTimeout(resolve, ms));
+    }
+
     async fetchCode() {
         const qt = lsGet("qtv_query_token");
         if (!qt) return "";
-        const s = this.sign("GET", "/oauth/code");
-        const j = await this.rawGet("/oauth/code", {
-            client_id: CLIENT_ID,
-            scope: "netdisk",
-            query_token: qt
-        }, true);
-        return j.code || "";
+        for (let i = 0; i < 15; i++) {
+            try {
+                const j = await this.rawGet("/oauth/code", {
+                    client_id: CLIENT_ID,
+                    scope: "netdisk",
+                    query_token: qt
+                }, true);
+                if (j && j.code) return j.code;
+            } catch (err) {
+            }
+            await this.sleep(1500);
+        }
+        return "";
     }
 
     async qrLogin() {
@@ -454,7 +471,7 @@ export default class extends Spider {
                 if (button !== "ok") return;
                 try {
                     const code = await this.fetchCode();
-                    if (!code) return { message: "还没检测到扫码，请在夸克App里确认后再点一次上面按钮", close: false };
+                    if (!code) return { message: "22秒内没收到登录确认：多半是二维码过期，或你扫的是旧截图。请退出站点重新进入拿新码，截图后2分钟内扫码确认再点按钮", close: false };
                     await this.exchange(code, false);
                     done = true;
                     return { close: true, message: "登录成功" };
