@@ -344,6 +344,7 @@ export default class extends Spider {
     async trialPost(url, body) {
         try {
             const res = await net.req(url, {
+                method: "POST",
                 headers: {
                     "Content-Type": "application/json",
                     "Accept": "application/json",
@@ -351,9 +352,13 @@ export default class extends Spider {
                 },
                 body: JSON.stringify(body)
             });
-            return this.parseJson(res);
+            try {
+                return JSON.parse(res.content);
+            } catch (err) {
+                return { __err: "返回内容无法解析（HTTP " + res.code + "）" };
+            }
         } catch (err) {
-            return null;
+            return { __err: "网络请求失败：" + ((err && err.message) ? err.message : url) };
         }
     }
 
@@ -377,22 +382,28 @@ export default class extends Spider {
         return body;
     }
 
-    applyTokens(j) {
-        if (j && j.code === 200 && j.data && j.data.access_token) {
-            lsSet("qtv_access", j.data.access_token);
-            if (j.data.refresh_token) lsSet("qtv_refresh", j.data.refresh_token);
-            return true;
-        }
-        return false;
-    }
-
     async exchange(what, isRefresh) {
         const body = this.tokenBody(what, isRefresh);
-        let j = await this.trialPost(CODE_API + "/token", body);
-        if (!j || j.code !== 200) j = await this.trialPost(CODE_API_SSL + "/token", body);
-        if (!this.applyTokens(j)) {
-            throw new Error((j && j.message) || "获取访问令牌失败");
+        const bases = [CODE_API_SSL, CODE_API];
+        let last = "获取访问令牌失败";
+        for (let i = 0; i < bases.length; i++) {
+            const j = await this.trialPost(bases[i] + "/token", body);
+            if (j && j.__err) {
+                last = j.__err;
+                continue;
+            }
+            if (j && j.code === 200 && j.data && j.data.access_token) {
+                lsSet("qtv_access", j.data.access_token);
+                if (j.data.refresh_token) lsSet("qtv_refresh", j.data.refresh_token);
+                return;
+            }
+            if (j && j.data && j.data.error_info) {
+                last = j.data.error_info;
+            } else if (j && j.message) {
+                last = j.message;
+            }
         }
+        throw new Error(last);
     }
 
     async refreshAccess() {
